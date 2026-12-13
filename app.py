@@ -10,11 +10,49 @@ from database import (
     add_sale, get_sales, save_payment, get_payment, get_payment_items
 )
 
+# QR-code generation is kept inside this file so deployment does not
+# depend on importing a separate qr_generator.py module.
+import os
+import re
+from pathlib import Path
+from urllib.parse import quote
+
 try:
-    from qr_generator import generate_payment_qr, generate_product_qr
+    import qrcode
     QR_AVAILABLE = True
 except ImportError:
+    qrcode = None
     QR_AVAILABLE = False
+
+
+QR_DIR = Path(__file__).resolve().parent / "generated_qr"
+QR_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _generate_qr_file(value, filename):
+    """Create a QR image and return its local file path."""
+    if not QR_AVAILABLE:
+        raise RuntimeError(
+            "QR library is unavailable. Add 'qrcode[pil]' to requirements.txt."
+        )
+
+    # Keep generated filenames safe when IDs contain special characters.
+    safe_filename = re.sub(r"[^A-Za-z0-9_.-]", "_", str(filename))
+    qr_path = QR_DIR / safe_filename
+    qrcode.make(str(value)).save(qr_path)
+    return str(qr_path)
+
+
+def generate_payment_qr(transaction_id, base_url):
+    receipt_url = f"{base_url}/?receipt={quote(str(transaction_id))}"
+    filename = f"payment_{transaction_id}.png"
+    return _generate_qr_file(receipt_url, filename), receipt_url
+
+
+def generate_product_qr(product_id, base_url):
+    product_url = f"{base_url}/?product={quote(str(product_id))}"
+    filename = f"product_{product_id}.png"
+    return _generate_qr_file(product_url, filename), product_url
 
 
 st.set_page_config(
@@ -26,7 +64,7 @@ st.set_page_config(
 # Create/migrate tables without deleting existing sales or products.
 create_tables()
 
-BASE_URL = "http://localhost:8501"
+BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:8501").rstrip("/")
 
 st.title("📦 Sales Forecasting and Inventory Management")
 
